@@ -9,7 +9,7 @@ end
 local script_path = HOME .. "/.config/hypr/custom/scripts/aero_snap.py"
 
 if not snap_enabled then
-    hl.exec_cmd("pkill -f 'aero_snap.py --daemon' || true")
+    hl.exec_cmd("pkill -f '[a]ero_snap.py --daemon' || true")
     return
 end
 

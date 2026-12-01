@@ -697,36 +697,48 @@ def handle_drag_release(
         cmds = []
         override_snapped = {addr_raw: True}
 
-        # When snapping into a corner over a window occupying that side's 50% half,
-        # automatically shrink the covered 50% window into the complementary opposite corner.
+        # When snapping into a corner over a 50% window, shrink it into the opposite corner.
+        # When snapping to left/right/corner over a maximized window, shrink it to the opposite 50% half.
         split_pair = {
             "top_right":    ("right", "bottom_right"),
             "bottom_right": ("right", "top_right"),
             "top_left":     ("left",  "bottom_left"),
             "bottom_left":  ("left",  "top_left"),
         }.get(target_zone)
-        if split_pair and target_ws is not None:
-            half_zone, comp_zone = split_pair
-            comp_box = zone_box(wa, comp_zone)
-            if comp_box:
-                for c in clients:
-                    c_addr = c.get("address", "")
-                    if (
-                        not c_addr
-                        or c_addr == addr_raw
-                        or not c.get("mapped")
-                        or c.get("hidden")
-                        or c.get("fullscreen", 0) != 0
-                        or (c.get("workspace") or {}).get("id") != int(target_ws)
-                    ):
-                        continue
-                    c_entry = state.get(c_addr)
-                    if infer_snapped_zone(c, wa, c_entry) == half_zone:
+        opp_half = {
+            "right":        "left",
+            "top_right":    "left",
+            "bottom_right": "left",
+            "left":         "right",
+            "top_left":     "right",
+            "bottom_left":  "right",
+        }.get(target_zone)
+        if (split_pair or opp_half) and target_ws is not None:
+            for c in clients:
+                c_addr = c.get("address", "")
+                if (
+                    not c_addr
+                    or c_addr == addr_raw
+                    or not c.get("mapped")
+                    or c.get("hidden")
+                    or c.get("fullscreen", 0) == 2
+                    or (c.get("workspace") or {}).get("id") != int(target_ws)
+                ):
+                    continue
+                c_entry = state.get(c_addr)
+                new_c_zone = None
+                if split_pair and infer_snapped_zone(c, wa, c_entry) == split_pair[0]:
+                    new_c_zone = split_pair[1]
+                elif opp_half and is_maximized_window(c, wa, state):
+                    new_c_zone = opp_half
+                if new_c_zone:
+                    new_c_box = zone_box(wa, new_c_zone)
+                    if new_c_box:
                         c_pre_w = (c_entry or {}).get("pre_w") or int(wa["aw"] * 0.65)
                         c_pre_h = (c_entry or {}).get("pre_h") or int(wa["ah"] * 0.70)
-                        state[c_addr] = {"zone": comp_zone, "pre_w": int(c_pre_w), "pre_h": int(c_pre_h)}
+                        state[c_addr] = {"zone": new_c_zone, "pre_w": int(c_pre_w), "pre_h": int(c_pre_h)}
                         override_snapped[c_addr] = True
-                        cmds.extend(build_place_cmds(c, comp_box, int(target_ws), snapped=True))
+                        cmds.extend(build_place_cmds(c, new_c_box, int(target_ws), snapped=True))
 
         entry = state.get(addr_raw)
         if not entry:
