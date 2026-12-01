@@ -281,6 +281,12 @@ def point_in_rect(px: int, py: int, rect: tuple[int, int, int, int]) -> bool:
     return rx <= px < rx + rw and ry <= py < ry + rh
 
 
+def rects_overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int], tol: int = 8) -> bool:
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    return (ax + tol < bx + bw) and (bx + tol < ax + aw) and (ay + tol < by + bh) and (by + tol < ay + ah)
+
+
 def resolve_target_monitor_and_cursor(
     monitors: list[dict], cx: int, cy: int, start_mon_id: int
 ) -> tuple[dict | None, int, int]:
@@ -545,7 +551,7 @@ def find_swap_target(
         c_zone = infer_snapped_zone(c, wa, c_entry)
 
         if target_zone is not None:
-            if c_zone == target_zone and not point_in_rect(sx, sy, crect):
+            if c_zone == target_zone:
                 candidates.append((0, c.get("focusHistoryID", 999), c))
         else:
             if point_in_rect(cx, cy, crect) and not point_in_rect(sx, sy, crect):
@@ -713,7 +719,7 @@ def handle_drag_release(
             "top_left":     "right",
             "bottom_left":  "right",
         }.get(target_zone)
-        if (split_pair or opp_half) and target_ws is not None:
+        if target_ws is not None:
             for c in clients:
                 c_addr = c.get("address", "")
                 if (
@@ -726,8 +732,9 @@ def handle_drag_release(
                 ):
                     continue
                 c_entry = state.get(c_addr)
+                c_zone = infer_snapped_zone(c, wa, c_entry)
                 new_c_zone = None
-                if split_pair and infer_snapped_zone(c, wa, c_entry) == split_pair[0]:
+                if split_pair and c_zone == split_pair[0]:
                     new_c_zone = split_pair[1]
                 elif opp_half and is_maximized_window(c, wa, state):
                     new_c_zone = opp_half
@@ -739,6 +746,17 @@ def handle_drag_release(
                         state[c_addr] = {"zone": new_c_zone, "pre_w": int(c_pre_w), "pre_h": int(c_pre_h)}
                         override_snapped[c_addr] = True
                         cmds.extend(build_place_cmds(c, new_c_box, int(target_ws), snapped=True))
+                elif c_zone is not None:
+                    c_box = zone_box(wa, c_zone) or rect_of(c)
+                    if rects_overlap(c_box, box):
+                        # Unsnap overlapped window so two snapped windows never stack on each other
+                        state.pop(c_addr, None)
+                        override_snapped[c_addr] = False
+                        rw = max(320, min(int((c_entry or {}).get("pre_w") or wa["aw"] * 0.65), wa["aw"]))
+                        rh = max(240, min(int((c_entry or {}).get("pre_h") or wa["ah"] * 0.70), wa["ah"]))
+                        rx = wa["ax"] + (wa["aw"] - rw) // 2
+                        ry = wa["ay"] + (wa["ah"] - rh) // 2
+                        cmds.extend(build_place_cmds(c, (rx, ry, rw, rh), int(target_ws), snapped=False))
 
         entry = state.get(addr_raw)
         if not entry:
