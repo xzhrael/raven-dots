@@ -94,3 +94,22 @@ hl.bind("SUPER + mouse:272", function()
 end, { non_consuming = true, description = "Window: Aero Snap on tiled drag" })
 
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Window: Move" })
+
+local arrowkeys = { "Left", "Right", "Up", "Down" }
+local focusdirs = { "l", "r", "u", "d" }
+for i = 1, 4 do
+    local key = "SUPER + SHIFT + " .. arrowkeys[i]
+    local dir = focusdirs[i]
+    hl.unbind(key)
+    hl.bind(key, function()
+        local w = hl.get_active_window()
+        if not w then return end
+        if not w.floating then
+            hl.dispatch(hl.dsp.window.move({ direction = dir }))
+            return
+        end
+        local mon = w.monitor or hl.get_monitor_at_cursor()
+        local mon_id = mon and mon.id or -1
+        hl.exec_cmd(string.format("python3 %q --move-dir %s %s %d", script_path, dir, w.address, mon_id))
+    end, { description = "Window: Move or Snap " .. arrowkeys[i] })
+end

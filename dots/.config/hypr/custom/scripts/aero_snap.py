@@ -600,7 +600,7 @@ def handle_drag_release(
         return
 
     wa = compute_workarea(target_mon)
-    target_zone = zone or detect_zone(wa, cx, cy)
+    target_zone = None if zone == "__restore__" else (zone or detect_zone(wa, cx, cy))
     addr_raw = win["address"]
     addr = f"address:{addr_raw}"
     state = load_snap_state()
@@ -632,7 +632,7 @@ def handle_drag_release(
 
     # Check if dropping onto another open window should swap both windows' slots
     swap_target = None
-    if target_ws is not None and (start_floating or win.get("floating", False) or target_zone is not None):
+    if zone != "__restore__" and target_ws is not None and (start_floating or win.get("floating", False) or target_zone is not None):
         swap_target = find_swap_target(
             clients, addr_raw, int(target_ws), cx, cy, sx, sy, wa, state, target_zone
         )
@@ -1041,6 +1041,49 @@ def acquire_single_instance():
         pass
 
 
+MOVE_DIR_MAP = {
+    None:           {"l": "left",         "r": "right",        "u": "maximize"},
+    "left":         {"r": "right",        "u": "top_left",     "d": "bottom_left"},
+    "right":        {"l": "left",         "u": "top_right",    "d": "bottom_right"},
+    "top_left":     {"r": "top_right",    "d": "bottom_left",  "u": "maximize"},
+    "bottom_left":  {"r": "bottom_right", "u": "top_left"},
+    "top_right":    {"l": "top_left",     "d": "bottom_right", "u": "maximize"},
+    "bottom_right": {"l": "bottom_left",  "u": "top_right"},
+    "maximize":     {"l": "left",         "r": "right",        "d": "__restore__"},
+}
+
+
+def move_in_direction(direction: str, drag_addr: str | None = None, mon_id: int = -1):
+    """Snap, move, or swap a floating/snapped window via SUPER+SHIFT+Arrow."""
+    clients = hyprctl_json("clients") or []
+    monitors = hyprctl_json("monitors") or []
+    if not monitors:
+        return
+
+    win = next((c for c in clients if drag_addr and c.get("address") == drag_addr), None)
+    if win is None:
+        win = hyprctl_json("activewindow")
+    if not win or not win.get("address") or win.get("fullscreen") == 2:
+        return
+
+    win_mon_id = win.get("monitor", -1)
+    mon = find_monitor_by_id(monitors, mon_id if mon_id >= 0 else win_mon_id) or monitors[0]
+    wa = compute_workarea(mon)
+    state = load_snap_state()
+    cur_zone = infer_snapped_zone(win, wa, state.get(win["address"]))
+    next_zone = MOVE_DIR_MAP.get(cur_zone, {}).get(direction)
+    if not next_zone:
+        return
+
+    center = (wa["ax"] + wa["aw"] // 2, wa["ay"] + wa["ah"] // 2)
+    handle_drag_release(
+        zone=next_zone,
+        start_mon_id=int(mon["id"]),
+        drag_addr=win["address"],
+        release_cursor=center,
+    )
+
+
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "--daemon":
         run_daemon()
@@ -1057,6 +1100,11 @@ def main():
         if abs(ex - sx) <= DRAG_MIN_PX and abs(ey - sy) <= DRAG_MIN_PX:
             return
         handle_drag_release(start_mon_id=start_mon_id, release_cursor=(ex, ey))
+    elif len(sys.argv) >= 3 and sys.argv[1] == "--move-dir":
+        direction = sys.argv[2]
+        addr_arg = sys.argv[3] if len(sys.argv) >= 4 else None
+        mon_arg = int(sys.argv[4]) if len(sys.argv) >= 5 else -1
+        move_in_direction(direction, addr_arg, mon_arg)
     elif len(sys.argv) >= 3 and sys.argv[1] == "--snap":
         handle_drag_release(zone=sys.argv[2])
 
