@@ -519,6 +519,66 @@ def enforce_floating_above_snapped_cmds(
     return cmds
 
 
+def collapse_empty_siblings_cmds(
+    clients: list[dict],
+    state: dict,
+    wa: dict,
+    ws_id: int | None,
+    exclude_addr: str | None = None,
+) -> list[str]:
+    """Expand remaining snapped siblings into vacated halves or full workarea."""
+    if ws_id is None:
+        return []
+
+    ws_int = int(ws_id)
+    by_zone: dict[str, list[dict]] = {}
+    for c in clients:
+        c_addr = c.get("address", "")
+        if (
+            not c_addr
+            or c_addr == exclude_addr
+            or not c.get("mapped")
+            or c.get("hidden")
+            or c.get("fullscreen", 0) == 2
+            or (c.get("workspace") or {}).get("id") != ws_int
+        ):
+            continue
+        c_zone = infer_snapped_zone(c, wa, state.get(c_addr))
+        if c_zone:
+            by_zone.setdefault(c_zone, []).append(c)
+
+    cmds = []
+    for half, corners in (("left", ("top_left", "bottom_left")), ("right", ("top_right", "bottom_right"))):
+        if by_zone.get(half):
+            continue
+        present = [z for z in corners if by_zone.get(z)]
+        if len(present) == 1 and len(by_zone[present[0]]) == 1:
+            c = by_zone[present[0]].pop()
+            c_addr = c["address"]
+            c_entry = state.get(c_addr) or {"pre_w": int(wa["aw"] * 0.65), "pre_h": int(wa["ah"] * 0.70)}
+            c_entry["zone"] = half
+            state[c_addr] = c_entry
+            by_zone.setdefault(half, []).append(c)
+            cmds.extend(build_place_cmds(c, zone_box(wa, half), ws_int, snapped=True))
+
+    left_any = any(by_zone.get(z) for z in ("left", "top_left", "bottom_left"))
+    right_any = any(by_zone.get(z) for z in ("right", "top_right", "bottom_right"))
+    if not by_zone.get("maximize"):
+        sole = None
+        if left_any and not right_any and len(by_zone.get("left", [])) == 1 and not by_zone.get("top_left") and not by_zone.get("bottom_left"):
+            sole = by_zone["left"][0]
+        elif right_any and not left_any and len(by_zone.get("right", [])) == 1 and not by_zone.get("top_right") and not by_zone.get("bottom_right"):
+            sole = by_zone["right"][0]
+        if sole is not None:
+            s_addr = sole["address"]
+            s_entry = state.get(s_addr) or {"pre_w": int(wa["aw"] * 0.65), "pre_h": int(wa["ah"] * 0.70)}
+            s_entry["zone"] = "maximize"
+            state[s_addr] = s_entry
+            cmds.extend(build_place_cmds(sole, zone_box(wa, "maximize"), ws_int, snapped=True))
+
+    return cmds
+
+
 def find_swap_target(
     clients: list[dict],
     drag_addr: str,
@@ -767,6 +827,8 @@ def handle_drag_release(
             entry = {"pre_w": pre_w, "pre_h": pre_h}
         entry["zone"] = target_zone
         state[addr_raw] = entry
+        if start_ws is not None and (start_ws != target_ws or start_zone is not None):
+            cmds.extend(collapse_empty_siblings_cmds(clients, state, start_wa, start_ws))
         save_snap_state(state)
 
         cmds.extend(build_place_cmds(win, box, target_ws, snapped=True))
@@ -784,9 +846,6 @@ def handle_drag_release(
     if not was_snapped and win.get("floating", False):
         was_snapped = looks_like_snapped_geometry(win, start_wa)
 
-    if entry is not None:
-        save_snap_state(state)
-
     if was_snapped:
         rw = int(entry["pre_w"]) if entry and entry.get("pre_w") else int(wa["aw"] * 0.65)
         rh = int(entry["pre_h"]) if entry and entry.get("pre_h") else int(wa["ah"] * 0.70)
@@ -796,11 +855,16 @@ def handle_drag_release(
         rx = max(wa["ax"], min(cx - rw // 2, wa["ax"] + wa["aw"] - rw))
         ry = max(wa["ay"], min(cy - rh // 4, wa["ay"] + wa["ah"] - rh))
 
-        cmds = build_place_cmds(win, (rx, ry, rw, rh), target_ws, snapped=False)
+        cmds = collapse_empty_siblings_cmds(clients, state, start_wa, start_ws, exclude_addr=addr_raw)
+        save_snap_state(state)
+        cmds.extend(build_place_cmds(win, (rx, ry, rw, rh), target_ws, snapped=False))
         cmds.append(f"dispatch hl.dsp.window.alter_zorder({{ mode = 'top', window = '{addr}' }})")
         cmds.append(f"dispatch hl.dsp.focus({{ window = '{addr}' }})")
         hyprctl_batch(cmds)
         return
+
+    if entry is not None:
+        save_snap_state(state)
 
     # Regular unsnapped floating drag: enforce workspace ownership & keep floating on top of snapped windows
     if win.get("floating", False):
