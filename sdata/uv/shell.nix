@@ -8,5 +8,6 @@ pkgs.mkShell {
     dbus
     dbus-glib
     glib
+    gobject-introspection
   ];
 }

@@ -100,6 +100,9 @@ elif [[ "$OS_DISTRO_ID_LIKE" == "gentoo" ]]; then
 elif [[ "$OS_DISTRO_ID" == "fedora" ]]; then
   OS_GROUP_ID="fedora"
   print_os_group_id_functions=(print_os_group_id{,_unofficial})
+elif [[ "$OS_DISTRO_ID" == "nixos" ]]; then
+  OS_GROUP_ID="nixos"
+  print_os_group_id_functions=(print_os_group_id{,_unofficial})
 elif [[ "$OS_DISTRO_ID_LIKE" == "fedora" ]]; then
   OS_GROUP_ID="fedora"
   print_os_group_id_functions=(print_os_group_id{,_alike,_unofficial})

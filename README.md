@@ -45,7 +45,7 @@
   ```
 
   The installer handles:
-  1. Distro package manager detection (Arch, Fedora, openSUSE, Gentoo, etc.).
+  1. Distro package manager detection (Arch, Fedora, NixOS, openSUSE, Gentoo, etc.).
   2. Installing required dependencies (including `fastfetch`, `kitty`, Quickshell, and Hyprland utilities).
   3. Deploying configurations to `~/.config/` and `~/.local/share/`.
 

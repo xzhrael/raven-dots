@@ -24,10 +24,13 @@ function setup_user_group(){
 showfun install-python-packages
 v install-python-packages
 
-showfun setup_user_group
-v setup_user_group
+if [[ "$OS_GROUP_ID" == "nixos" ]]; then
+  printf "${STY_CYAN}[$0]: Skipping imperative group/systemd setups on NixOS (managed declaratively in /etc/nixos/raven-dots.nix).${STY_RST}\n"
+else
+  showfun setup_user_group
+  v setup_user_group
 
-if [[ -d /run/systemd/system ]]; then
+  if [[ -d /run/systemd/system ]]; then
   if systemctl --version >/dev/null 2>&1; then
     # For Fedora, uinput is required for the virtual keyboard to function, and udev rules enable input group users to utilize it.
     if [[ "$OS_GROUP_ID" == "fedora" ]]; then
@@ -96,6 +99,7 @@ else
   printf "====================INIT SYSTEM NOT FOUND====================\n"
   printf "${STY_RST}"
   pause
+fi
 fi
 
 if [[ "$OS_GROUP_ID" == "gentoo" ]]; then
