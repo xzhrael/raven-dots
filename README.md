@@ -36,10 +36,16 @@
 <details open> 
   <summary>Fresh installation</summary>
 
-  Clone this repository and run the automated installer:
+  Run the one-liner installer (automatically clones `~/raven-dots` and starts `./setup install`):
 
   ```bash
-  git clone git@github.com:xzhrael/raven-dots.git ~/raven-dots
+  curl -fsSL https://raw.githubusercontent.com/xzhrael/raven-dots/main/install.sh | bash
+  ```
+
+  Or clone manually:
+
+  ```bash
+  git clone https://github.com/xzhrael/raven-dots.git ~/raven-dots
   cd ~/raven-dots
   ./setup install
   ```
